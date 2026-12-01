@@ -1,0 +1,13 @@
+node_modules/
+.wxt/
+.output/
+.test-extension/
+.eval/
+evaluation/.venv/
+dist/
+test-results/
+playwright-report/
+.browser-cache/
+.npm-cache/
+coverage/
+local-data/
