@@ -25,7 +25,15 @@ export default defineContentScript({
   registration: 'runtime',
   runAt: 'document_start',
   async main(ctx) {
-    let settings = (await browser.storage.local.get(captureSettingsKey))[captureSettingsKey] as CaptureSettings | undefined
+    let settings: CaptureSettings | undefined
+    try {
+      if (!browser?.storage?.local) return
+      settings = (await browser.storage.local.get(captureSettingsKey))[captureSettingsKey] as CaptureSettings | undefined
+    } catch {
+      return
+    }
+    if (ctx.isInvalid) return
+
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
     const freshNavigation = !navigation || navigation.type === 'navigate'
     let pending: CapturedSignal[] = []
@@ -41,18 +49,31 @@ export default defineContentScript({
     let sectionTapBuffer: TapBatch | undefined
     const profileHints = new Map<string, Account>()
 
-    const enabled = () => Boolean(settings?.enabled && settings.handle && sameHandle(readViewer(document)?.handle, settings.handle))
-    const activeOwnerHandle = () => readingOwner || (enabled() ? settings?.handle : undefined)
+    const enabled = () => !ctx.isInvalid && Boolean(settings?.enabled && settings.handle && sameHandle(readViewer(document)?.handle, settings.handle))
+    const activeOwnerHandle = () => ctx.isInvalid ? undefined : (readingOwner || (enabled() ? settings?.handle : undefined))
+
+    async function safeSendMessage<T>(payload: Record<string, unknown>): Promise<T | undefined> {
+      if (ctx.isInvalid) return undefined
+      try {
+        const runtime = browser?.runtime
+        if (!runtime?.id || typeof runtime.sendMessage !== 'function') return undefined
+        return await runtime.sendMessage(payload).catch(() => undefined) as T | undefined
+      } catch {
+        return undefined
+      }
+    }
 
     const notifyIdentity = () => {
-      if (!settings?.enabled || document.visibilityState !== 'visible') return
+      if (ctx.isInvalid || !settings?.enabled || document.visibilityState !== 'visible') return
       const viewer = readViewer(document)
       if (!viewer?.handle) return
       const sig = `${viewer.handle}|${viewer.name}|${viewer.avatarUrl || ''}`
       if (lastIdentity === sig && Date.now() - lastAnnouncement < 30 * 60_000) return
       lastIdentity = sig
       lastAnnouncement = Date.now()
-      void browser.runtime.sendMessage({ type: 'tree.identity', viewer }).catch(() => { lastIdentity = '' })
+      void safeSendMessage({ type: 'tree.identity', viewer }).then((res) => {
+        if (res === undefined) lastIdentity = ''
+      })
     }
 
     function flush() {
@@ -84,8 +105,7 @@ export default defineContentScript({
       for (let attempt = 0; attempt < 3; attempt++) {
         if (!fromTap && (!enabled() || !sameHandle(settings?.handle, owner))) return
         if (fromTap && !sameHandle(activeOwnerHandle(), owner)) return
-        const response = await browser.runtime.sendMessage({ type: 'tree.capture', owner, signals, fromTap })
-          .catch(() => undefined) as { saved?: number } | undefined
+        const response = await safeSendMessage<{ saved?: number }>({ type: 'tree.capture', owner, signals, fromTap })
         if (typeof response?.saved === 'number' || attempt === 2) return
         await new Promise((resolve) => window.setTimeout(resolve, 250 * (attempt + 1)))
       }
@@ -184,12 +204,12 @@ export default defineContentScript({
       for (const signal of parsed.signals) enqueueTap(signal, owner)
       const hasTotals = Boolean(parsed.ownerTotals && (parsed.ownerTotals.following !== undefined || parsed.ownerTotals.followers !== undefined))
       if (hasTotals || parsed.ownerAccount) {
-        void browser.runtime.sendMessage({
+        void safeSendMessage({
           type: 'tree.ownerTotals',
           owner,
           totals: parsed.ownerTotals || {},
           ...(parsed.ownerAccount ? { profile: parsed.ownerAccount } : {}),
-        }).catch(() => {})
+        })
       }
     }
 
@@ -212,7 +232,7 @@ export default defineContentScript({
     })
 
     const onTapMessage = (event: MessageEvent) => {
-      if (event.source !== window || event.origin !== window.location.origin) return
+      if (ctx.isInvalid || event.source !== window || event.origin !== window.location.origin) return
       const msg = event.data as {
         source?: string
         operation?: string
@@ -244,7 +264,7 @@ export default defineContentScript({
     }
 
     const onSettings = (changes: Record<string, { newValue?: unknown }>, area: string) => {
-      if (area !== 'local' || !Object.hasOwn(changes, captureSettingsKey)) return
+      if (ctx.isInvalid || area !== 'local' || !Object.hasOwn(changes, captureSettingsKey)) return
       const next = changes[captureSettingsKey]?.newValue as CaptureSettings | undefined
       const changed = settings?.enabled !== next?.enabled || settings?.handle !== next?.handle
       if (changed) { flush(); flushTap() }
@@ -257,7 +277,14 @@ export default defineContentScript({
     }
 
     const listen = (raw: unknown, sender: { id?: string; tab?: unknown }, respond: (response: unknown) => void) => {
-      if (sender.id !== browser.runtime.id || sender.tab || !raw || typeof raw !== 'object') return false
+      if (ctx.isInvalid) return false
+      let runtimeId: string | undefined
+      try {
+        runtimeId = browser?.runtime?.id
+      } catch {
+        return false
+      }
+      if (!runtimeId || sender.id !== runtimeId || sender.tab || !raw || typeof raw !== 'object') return false
       const message = raw as { type?: string; section?: unknown; subSection?: unknown; viewer?: unknown; preset?: unknown }
       if (message.type === 'tree.readViewer') {
         respond({ viewer: readViewer(document), login: location.pathname.startsWith('/i/flow/login')
@@ -290,7 +317,7 @@ export default defineContentScript({
           if (subSection === 'originals' && owner.data.handle) {
             const totals = readProfileCounts(document, owner.data.handle)
             if (totals.following !== undefined || totals.followers !== undefined) {
-              void browser.runtime.sendMessage({ type: 'tree.ownerTotals', owner: owner.data.handle, totals }).catch(() => {})
+              void safeSendMessage({ type: 'tree.ownerTotals', owner: owner.data.handle, totals })
             }
           }
           respond(res)
@@ -299,12 +326,25 @@ export default defineContentScript({
       return true
     }
 
-    browser.runtime.onMessage.addListener(listen)
-    browser.storage.onChanged.addListener(onSettings)
+    let runtimeListenerAttached = false
+    let storageListenerAttached = false
+    try {
+      if (ctx.isInvalid || !browser?.runtime?.id || !browser.runtime.onMessage) return
+      browser.runtime.onMessage.addListener(listen)
+      runtimeListenerAttached = true
+      if (browser?.storage?.onChanged) {
+        browser.storage.onChanged.addListener(onSettings)
+        storageListenerAttached = true
+      }
+    } catch {
+      return
+    }
+    const onPageHide = () => { flush(); flushTap() }
     window.addEventListener('message', onTapMessage)
-    window.addEventListener('pagehide', () => { flush(); flushTap() })
+    window.addEventListener('pagehide', onPageHide)
     window.addEventListener('focus', notifyIdentity)
     const identify = window.setInterval(() => {
+      if (ctx.isInvalid) return
       notifyIdentity()
       const owner = activeOwnerHandle()
       if (owner && earlyTapQueue.length) drainEarlyTapQueue(owner)
@@ -315,10 +355,20 @@ export default defineContentScript({
       if (timer !== undefined) window.clearTimeout(timer)
       if (tapTimer !== undefined) window.clearTimeout(tapTimer)
       observer.stop()
-      browser.runtime.onMessage.removeListener(listen)
-      browser.storage.onChanged.removeListener(onSettings)
       window.removeEventListener('message', onTapMessage)
+      window.removeEventListener('pagehide', onPageHide)
       window.removeEventListener('focus', notifyIdentity)
+      // Chrome removes `chrome.runtime` / `chrome.storage` in open tabs when the extension reloads.
+      try {
+        if (runtimeListenerAttached) browser?.runtime?.onMessage?.removeListener(listen)
+      } catch {
+        // Ignore invalidated extension context during teardown.
+      }
+      try {
+        if (storageListenerAttached) browser?.storage?.onChanged?.removeListener(onSettings)
+      } catch {
+        // Ignore invalidated extension storage during teardown.
+      }
     })
   },
 })

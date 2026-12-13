@@ -388,3 +388,57 @@ test('hosted web app connects through install-once companion bridge on 127.0.0.1
     await new Promise<void>((resolveClose) => server.close(() => resolveClose()))
   }
 })
+
+test('reloading extension while an X tab is open clears old context without onMessage errors', async () => {
+  const { context, page, origin } = await loadExtension('.test-extension')
+  try {
+    await context.route('https://x.com/**', (route) => {
+      const pathname = new URL(route.request().url()).pathname
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: fakeX(pathname) })
+    })
+
+    await page.getByRole('button', { name: '连接 X', exact: true }).click()
+    await expect(page.getByText(/扩展已连接，浏览 X 时会自动记录/)).toBeVisible()
+
+    const xPage = await context.newPage()
+    const xErrors: string[] = []
+    xPage.on('pageerror', (err) => xErrors.push(err.message))
+    await xPage.goto('https://x.com/home')
+
+    const extId = new URL(origin).hostname
+    const extPage = await context.newPage()
+    await extPage.goto('chrome://extensions/')
+    const devToggle = extPage.locator('#devMode')
+    if (await devToggle.isVisible() && await devToggle.getAttribute('aria-pressed') !== 'true') {
+      await devToggle.click()
+    }
+    const card = extPage.locator(`extensions-item#${extId}`)
+    await expect(card).toBeVisible()
+    await card.locator('#dev-reload-button').click()
+    await expect(card.locator('#errors-button')).toHaveCount(0, { timeout: 5_000 })
+
+    // Reopened dashboard wakes the reloaded extension; then interact in the already-open X tab.
+    const reopened = await context.newPage()
+    await expect.poll(async () => {
+      try {
+        await reopened.goto(origin + '/dashboard.html')
+        return await reopened.getByRole('heading', { name: '我的关系树' }).isVisible()
+      } catch {
+        return false
+      }
+    }, { timeout: 10_000 }).toBe(true)
+
+    await xPage.bringToFront()
+    await xPage.getByRole('button', { name: 'Search', exact: true }).click()
+    await xPage.getByRole('button', { name: 'Visit profile' }).click()
+    await expect.poll(async () => {
+      await reopened.reload()
+      await reopened.getByRole('button', { name: '全部分支', exact: true }).click()
+      return await reopened.getByRole('region', { name: '主动回访' }).innerText()
+    }, { timeout: 12_000 }).toContain('Visited Lab')
+
+    await extPage.reload()
+    await expect(extPage.locator(`extensions-item#${extId} #errors-button`)).toHaveCount(0)
+    expect(xErrors).toEqual([])
+  } finally { await context.close() }
+})

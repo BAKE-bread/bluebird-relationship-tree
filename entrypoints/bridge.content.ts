@@ -21,16 +21,19 @@ export default defineContentScript({
     }
 
     const onWindowMessage = (event: MessageEvent) => {
-      if (event.source !== window || event.origin !== window.location.origin || !isOurApp()) return
+      if (ctx.isInvalid || event.source !== window || event.origin !== window.location.origin || !isOurApp()) return
       const msg = event.data as { source?: string; id?: string; payload?: Record<string, unknown> } | undefined
       if (!msg || msg.source !== 'x-tree-web' || !msg.id || !msg.payload) return
 
       const handle = async () => {
+        if (ctx.isInvalid) throw new Error('extension_invalidated')
+        const runtime = browser?.runtime
+        if (!runtime?.id || typeof runtime.sendMessage !== 'function') throw new Error('extension_invalidated')
         if (msg.payload?.type === 'bridge.requestPermission') {
-          const response = await browser.runtime.sendMessage({ type: 'tree.ping' }).catch(() => undefined)
+          const response = await runtime.sendMessage({ type: 'tree.ping' }).catch(() => undefined)
           return response || { ok: true }
         }
-        return await browser.runtime.sendMessage(msg.payload)
+        return await runtime.sendMessage(msg.payload)
       }
 
       void handle().then(
@@ -57,8 +60,20 @@ export default defineContentScript({
     }
 
     window.addEventListener('message', onWindowMessage)
-    browser.storage.onChanged.addListener(onStorage)
+    let storageAttached = false
+    try {
+      if (!ctx.isInvalid && browser?.storage?.onChanged) {
+        browser.storage.onChanged.addListener(onStorage)
+        storageAttached = true
+      }
+    } catch {
+      // Ignore storage listener setup failures if invalidated before idle.
+    }
     const retry = window.setInterval(() => {
+      if (ctx.isInvalid) {
+        window.clearInterval(retry)
+        return
+      }
       if (document.documentElement.dataset.xTreeBridge !== BRIDGE_VERSION) announce()
       else window.clearInterval(retry)
     }, 300)
@@ -67,7 +82,11 @@ export default defineContentScript({
     ctx.onInvalidated(() => {
       window.clearInterval(retry)
       window.removeEventListener('message', onWindowMessage)
-      browser.storage.onChanged.removeListener(onStorage)
+      try {
+        if (storageAttached) browser?.storage?.onChanged?.removeListener(onStorage)
+      } catch {
+        // Ignore invalidated extension storage during teardown.
+      }
       channel?.close()
       delete document.documentElement.dataset.xTreeBridge
     })
