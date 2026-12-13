@@ -4,14 +4,19 @@ import { X_MATCH } from '../src/data/ports'
 
 const graphqlPath = /\/i\/api\/graphql\/[^/]+\/([A-Za-z0-9_]+)/
 const v2NotificationsPath = /\/i\/api\/2\/notifications\/(all|mentions)\.json/
+const friendsFollowingPath = /\/i\/api\/1\.1\/friends\/following\/list\.json/i
 
 function extractVariables(rawUrl: string): Record<string, unknown> | undefined {
   try {
     const parsed = new URL(rawUrl, window.location.origin)
     const rawVars = parsed.searchParams.get('variables')
-    if (!rawVars) return undefined
-    const json: unknown = JSON.parse(rawVars)
-    return json && typeof json === 'object' && !Array.isArray(json) ? json as Record<string, unknown> : undefined
+    if (rawVars) {
+      const json: unknown = JSON.parse(rawVars)
+      return json && typeof json === 'object' && !Array.isArray(json) ? json as Record<string, unknown> : undefined
+    }
+    const userId = parsed.searchParams.get('user_id')
+    if (userId) return { userId }
+    return undefined
   } catch {
     return undefined
   }
@@ -23,6 +28,7 @@ function resolveOperation(url: string): string | undefined {
   const v2 = v2NotificationsPath.exec(url)
   if (v2?.[1] === 'all') return 'NotificationsV2All'
   if (v2?.[1] === 'mentions') return 'NotificationsV2Mentions'
+  if (friendsFollowingPath.test(url)) return 'FriendsFollowingList'
   return undefined
 }
 

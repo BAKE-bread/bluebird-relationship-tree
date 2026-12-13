@@ -6,9 +6,12 @@ export const trackedOperations = new Set([
   'Following',
   'Followers',
   'FollowersYouKnow',
+  'FriendsFollowingList',
   'HomeTimeline',
   'HomeLatestTimeline',
   'UserTweets',
+  'UserOriginalsTimeline',
+  'UserRepostsTimeline',
   'UserRepliesTimeline',
   'UserTweetsAndReplies',
   'TweetDetail',
@@ -59,6 +62,7 @@ export interface GraphqlContext {
   pathname?: string
   variables?: Record<string, unknown>
   ownerId?: string
+  targetProfile?: Account
 }
 
 export function extractGraphqlUser(raw: unknown): ParsedGraphqlUser | undefined {
@@ -75,6 +79,7 @@ export function extractGraphqlUser(raw: unknown): ParsedGraphqlUser | undefined 
   const legacy = asRecord(node.legacy)
   const avatar = asRecord(node.avatar)
   const rel = asRecord(node.relationship_perspectives)
+  const counts = asRecord(node.relationship_counts)
 
   const rawHandle = asString(core?.screen_name) || asString(legacy?.screen_name) || asString(node.screen_name)
   const handle = rawHandle ? normalizeHandle(rawHandle) : undefined
@@ -90,10 +95,12 @@ export function extractGraphqlUser(raw: unknown): ParsedGraphqlUser | undefined 
   const outgoing: FollowState = followingFlag === true ? 'yes' : followingFlag === false ? 'no' : 'unknown'
   const incoming: FollowState = followedByFlag === true ? 'yes' : followedByFlag === false ? 'no' : 'unknown'
 
-  const friendsCount = typeof legacy?.friends_count === 'number' ? legacy.friends_count
-    : typeof node.friends_count === 'number' ? node.friends_count : undefined
-  const followersCount = typeof legacy?.followers_count === 'number' ? legacy.followers_count
-    : typeof node.followers_count === 'number' ? node.followers_count : undefined
+  const friendsCount = typeof counts?.following === 'number' ? counts.following
+    : typeof legacy?.friends_count === 'number' ? legacy.friends_count
+      : typeof node.friends_count === 'number' ? node.friends_count : undefined
+  const followersCount = typeof counts?.followers === 'number' ? counts.followers
+    : typeof legacy?.followers_count === 'number' ? legacy.followers_count
+      : typeof node.followers_count === 'number' ? node.followers_count : undefined
 
   return {
     account: {
@@ -132,6 +139,9 @@ function collectNodes(value: unknown, out: UnknownRecord[], depth = 0): void {
     || rec.__typename === 'TimelineTwitterList'
   ) {
     out.push(rec)
+    if (rec.__typename === 'Tweet' || rec.__typename === 'TweetWithVisibilityResults') {
+      return
+    }
   }
   for (const child of Object.values(rec)) collectNodes(child, out, depth + 1)
 }
@@ -215,6 +225,8 @@ function parseTweetSignal(
 
   if (
     operation === 'UserTweets'
+    || operation === 'UserOriginalsTimeline'
+    || operation === 'UserRepostsTimeline'
     || operation === 'UserRepliesTimeline'
     || operation === 'UserTweetsAndReplies'
     || operation === 'NotificationsTimeline'
@@ -408,11 +420,21 @@ function parseV2Notifications(payload: UnknownRecord, ownerHandle: string, atIso
   return results
 }
 
+function parseTimestampValue(raw: unknown, fallbackIso: string): string {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return new Date(raw).toISOString()
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return fallbackIso
+    const ms = /^\d+$/.test(trimmed) ? Number(trimmed) : Date.parse(trimmed)
+    if (Number.isFinite(ms) && ms > 0) return new Date(ms).toISOString()
+  }
+  return fallbackIso
+}
+
 function parseGraphqlNotificationNode(node: UnknownRecord, ownerHandle: string, atIso: string): CapturedSignal[] {
   const icon = (asString(asRecord(node.notification_icon)?.id) || asString(node.notification_icon) || '').toLowerCase()
   const notifId = asString(node.id) || ''
-  const tsMs = Number(node.timestamp_ms)
-  const notifAt = Number.isFinite(tsMs) && tsMs > 0 ? new Date(tsMs).toISOString() : atIso
+  const notifAt = parseTimestampValue(node.timestamp_ms, atIso)
   const template = asRecord(asRecord(node.template)?.from_users) ? asRecord(node.template) : asRecord(node.template)
   const fromUsers = Array.isArray(template?.from_users) ? template.from_users : []
   const targetObjects = Array.isArray(template?.target_objects) ? template.target_objects : []
@@ -450,6 +472,7 @@ function parseGraphqlNotificationNode(node: UnknownRecord, ownerHandle: string, 
 export interface ParsedGraphqlPayload {
   signals: CapturedSignal[]
   ownerAccount?: Account
+  targetProfile?: Account
   ownerTotals?: { following?: number; followers?: number }
   ownerId?: string
 }
@@ -470,6 +493,44 @@ export function parseGraphqlResponse(
     return { signals: parseV2Notifications(root, ownerHandle, atIso) }
   }
 
+  if (operation === 'FriendsFollowingList') {
+    const rawPath = context?.pathname?.replace(/\/$/, '') || ''
+    const profileMatch = /^\/([A-Za-z0-9_]{1,15})(?:\/(with_replies|replies|reposts|media|highlights|articles|followers_you_follow))?$/i.exec(rawPath)
+    const routeHandle = profileMatch?.[1] ? normalizeHandle(profileMatch[1]) : undefined
+    const rawUserId = context?.variables?.userId
+    const targetUserId = typeof rawUserId === 'string' && /^\d{1,30}$/.test(rawUserId) ? rawUserId : undefined
+    const reserved = new Set(['home', 'explore', 'notifications', 'messages', 'bookmarks', 'lists', 'search', 'settings', 'i', 'compose', 'login', 'intent'])
+    if (!routeHandle || reserved.has(routeHandle.toLowerCase()) || sameHandle(routeHandle, ownerHandle) || !targetUserId) {
+      return { signals: [] }
+    }
+    if (context?.ownerId && targetUserId === context.ownerId) return { signals: [] }
+    if (context?.targetProfile?.platformId && context.targetProfile.platformId !== targetUserId) return { signals: [] }
+    const matchedProfile = context?.targetProfile && sameHandle(context.targetProfile.handle, routeHandle)
+      ? context.targetProfile
+      : undefined
+    const targetPeer: Account = {
+      ...(matchedProfile || fromHandle(routeHandle)),
+      id: `x:${targetUserId}`,
+      platformId: targetUserId,
+    }
+    const users = Array.isArray(root.users) ? root.users : []
+    const sharedCount = typeof root.total_count === 'number' && root.total_count > 0 ? root.total_count : users.length
+    const signals: CapturedSignal[] = []
+    for (const rawUser of users) {
+      const user = extractGraphqlUser(rawUser)
+      if (!user || sameHandle(user.account.handle, ownerHandle) || sameHandle(user.account.handle, targetPeer.handle)) continue
+      signals.push({
+        type: 'peerLink',
+        peer: targetPeer,
+        knownPeer: user.account,
+        at: atIso,
+        ...(sharedCount > 0 ? { sharedCount } : {}),
+      })
+      for (const s of userStatusSignals(user, ownerHandle, atIso)) signals.push(s)
+    }
+    return { signals }
+  }
+
   const data = asRecord(root.data) || root
 
   if (operation === 'UserByScreenName') {
@@ -486,7 +547,10 @@ export function parseGraphqlResponse(
         },
       }
     }
-    return { signals: userStatusSignals(user, ownerHandle, atIso) }
+    return {
+      signals: userStatusSignals(user, ownerHandle, atIso),
+      targetProfile: user.account,
+    }
   }
 
   const nodes: UnknownRecord[] = []

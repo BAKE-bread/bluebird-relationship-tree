@@ -2,9 +2,9 @@ import { browser } from 'wxt/browser'
 import { defineContentScript } from 'wxt/utils/define-content-script'
 import { startObserver } from '../src/capture/observer'
 import { parseGraphqlResponse, trackedOperations } from '../src/capture/x-graphql'
-import { readPath, readViewer } from '../src/capture/x-page'
+import { readPath, readProfileCounts, readRoute, readViewer } from '../src/capture/x-page'
 import { readBoundedPage } from '../src/capture/sample-page'
-import type { TapBatch, TapFeed } from '../src/capture/sample-page'
+import type { SyncSubSection, TapBatch, TapFeed } from '../src/capture/sample-page'
 import { captureSettingsKey, X_MATCH } from '../src/data/ports'
 import type { CaptureSettings } from '../src/data/store'
 import { accountSchema, handleKey, sameHandle } from '../src/model/types'
@@ -39,6 +39,7 @@ export default defineContentScript({
     let readingOwner: string | undefined
     let ownerId: string | undefined
     let sectionTapBuffer: TapBatch | undefined
+    const profileHints = new Map<string, Account>()
 
     const enabled = () => Boolean(settings?.enabled && settings.handle && sameHandle(readViewer(document)?.handle, settings.handle))
     const activeOwnerHandle = () => readingOwner || (enabled() ? settings?.handle : undefined)
@@ -138,7 +139,13 @@ export default defineContentScript({
         for (const sig of parsed.signals) if (sig.type === 'like') sectionTapBuffer.signals.push(sig)
       } else if (section === 'bookmarks' && operation === 'Bookmarks') {
         for (const sig of parsed.signals) if (sig.type === 'bookmark') sectionTapBuffer.signals.push(sig)
-      } else if (section === 'replies' && (operation === 'UserTweetsAndReplies' || operation === 'UserRepliesTimeline' || operation === 'UserTweets')) {
+      } else if (section === 'replies' && (
+        operation === 'UserTweetsAndReplies'
+        || operation === 'UserRepliesTimeline'
+        || operation === 'UserTweets'
+        || operation === 'UserOriginalsTimeline'
+        || operation === 'UserRepostsTimeline'
+      )) {
         for (const sig of parsed.signals) {
           if (sig.type === 'reply' || sig.type === 'quote' || sig.type === 'mention' || sig.type === 'repost') {
             sectionTapBuffer.signals.push(sig)
@@ -160,12 +167,19 @@ export default defineContentScript({
     }
 
     function processTapEvent(item: RawTapEvent, owner: string) {
+      const route = readRoute(item.pathname)
+      const targetProfile = route.kind === 'profile' ? profileHints.get(route.handle.toLowerCase()) : undefined
       const parsed = parseGraphqlResponse(item.operation, item.payload, owner, item.atIso, {
         pathname: item.pathname,
         variables: item.variables,
         ownerId,
+        targetProfile,
       })
       if (parsed.ownerId) ownerId = parsed.ownerId
+      if (parsed.targetProfile?.handle) {
+        if (profileHints.size >= 50) profileHints.clear()
+        profileHints.set(parsed.targetProfile.handle.toLowerCase(), parsed.targetProfile)
+      }
       if (readingSection) feedActiveSection(readingSection, item.operation, parsed)
       for (const signal of parsed.signals) enqueueTap(signal, owner)
       const hasTotals = Boolean(parsed.ownerTotals && (parsed.ownerTotals.following !== undefined || parsed.ownerTotals.followers !== undefined))
@@ -244,7 +258,7 @@ export default defineContentScript({
 
     const listen = (raw: unknown, sender: { id?: string; tab?: unknown }, respond: (response: unknown) => void) => {
       if (sender.id !== browser.runtime.id || sender.tab || !raw || typeof raw !== 'object') return false
-      const message = raw as { type?: string; section?: unknown; viewer?: unknown; preset?: unknown }
+      const message = raw as { type?: string; section?: unknown; subSection?: unknown; viewer?: unknown; preset?: unknown }
       if (message.type === 'tree.readViewer') {
         respond({ viewer: readViewer(document), login: location.pathname.startsWith('/i/flow/login')
           || location.pathname === '/login'
@@ -255,6 +269,8 @@ export default defineContentScript({
       const section = sectionSchema.safeParse(message.section)
       const owner = accountSchema.safeParse(message.viewer)
       const preset = scanPresetSchema.safeParse(message.preset)
+      const subSection: SyncSubSection | undefined = message.subSection === 'originals' || message.subSection === 'reposts'
+        ? message.subSection : undefined
       if (!section.success || !owner.success || readingSection) return false
       readingSection = section.data
       readingOwner = owner.data.handle
@@ -268,8 +284,17 @@ export default defineContentScript({
         },
       }
       observer.restartDwell()
-      void readBoundedPage(document, section.data, owner.data, () => Boolean(settings?.enabled), preset.success ? preset.data : 'standard', tapFeed)
-        .then((res) => { flushTap(); respond(res) }, () => respond(undefined))
+      void readBoundedPage(document, section.data, owner.data, () => Boolean(settings?.enabled), preset.success ? preset.data : 'standard', tapFeed, subSection)
+        .then((res) => {
+          flushTap()
+          if (subSection === 'originals' && owner.data.handle) {
+            const totals = readProfileCounts(document, owner.data.handle)
+            if (totals.following !== undefined || totals.followers !== undefined) {
+              void browser.runtime.sendMessage({ type: 'tree.ownerTotals', owner: owner.data.handle, totals }).catch(() => {})
+            }
+          }
+          respond(res)
+        }, () => respond(undefined))
         .finally(() => { flushTap(); readingSection = undefined; readingOwner = undefined; sectionTapBuffer = undefined; observer.restartDwell() })
       return true
     }

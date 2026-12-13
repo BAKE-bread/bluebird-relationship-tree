@@ -33,7 +33,7 @@ export function readRoute(rawPath: string): Route {
     const handle = normalizeHandle(post[1])
     if (handle && !reserved.has(handleKey(handle)!)) return { kind: 'post', handle, postId: post[2] }
   }
-  const profile = /^\/([a-z0-9_]+)(?:\/(with_replies|media|highlights|articles|likes|verified_followers|followers_you_follow|followers|following))?$/i.exec(path)
+  const profile = /^\/([a-z0-9_]+)(?:\/(with_replies|replies|reposts|media|highlights|articles|likes|verified_followers|followers_you_follow|followers|following))?$/i.exec(path)
   const handle = profile?.[1] && normalizeHandle(profile[1])
   return handle && !reserved.has(handleKey(handle)!) ? { kind: 'profile', handle, ...(profile[2] ? { section: profile[2].toLowerCase() } : {}) } : { kind: 'other' }
 }
@@ -69,10 +69,14 @@ export function extractAvatar(
 ): string | undefined {
   if (!root) return undefined
   const containers = [...root.querySelectorAll('[data-testid^="UserAvatar-Container-"]')]
+    .filter((el) => {
+      const raw = el.getAttribute('data-testid')?.slice('UserAvatar-Container-'.length).trim().toLowerCase()
+      return Boolean(raw && raw !== 'unknown')
+    })
   const matched = expectedHandle
     ? containers.find((el) => sameHandle(el.getAttribute('data-testid')?.slice('UserAvatar-Container-'.length), expectedHandle))
     : undefined
-  const target = matched || (strictExpected ? undefined : containers[0] || (root instanceof Element ? root : undefined))
+  const target = matched || (strictExpected ? undefined : containers[0] || (typeof Element !== 'undefined' && root instanceof Element ? root : undefined))
   if (!target) return undefined
 
   for (const node of [target, ...target.querySelectorAll('[style*="background-image"]')]) {
@@ -105,7 +109,8 @@ function avatarContainerHandle(root: ParentNode | Element | null | undefined, ex
   const containers = [...root.querySelectorAll('[data-testid^="UserAvatar-Container-"]')]
   for (const node of containers) {
     const raw = node.getAttribute('data-testid')?.slice('UserAvatar-Container-'.length)
-    const handle = raw ? normalizeHandle(raw) : undefined
+    if (!raw || raw.trim().toLowerCase() === 'unknown') continue
+    const handle = normalizeHandle(raw)
     if (handle && (!expected || sameHandle(handle, expected))) return handle
   }
   return undefined
@@ -241,13 +246,17 @@ function inNestedQuote(node: Element, card: Element): boolean {
 }
 
 const repostContext = /(?:reposted|retweeted|已转帖|转帖了|已轉發|轉發了|已轉貼|轉貼了|リポスト)/i
+const selfRepostContext = /(?:you reposted|you retweeted|你已转帖|你已轉發|你已轉貼|你转帖了|リポスト済み)/i
 
-function readRepostedBy(card: Element): Account | undefined {
+function readRepostedBy(card: Element, ownerHandle?: string): Account | undefined {
   const context = card.querySelector('[data-testid="socialContext"]')
   if (!context || context.closest(postSelector) !== card || inNestedQuote(context, card)) return undefined
-  if (!repostContext.test(context.textContent || '')) return undefined
+  const text = context.textContent || ''
+  if (!repostContext.test(text)) return undefined
   const link = context.closest('a[href]') || context.querySelector('a[href]')
-  if (!link) return undefined
+  if (!link) {
+    return ownerHandle && selfRepostContext.test(text) ? fromHandle(ownerHandle, ownerHandle) : undefined
+  }
   const route = readRoute(readPath(link.getAttribute('href') || ''))
   if (route.kind !== 'profile' || route.section) return undefined
   const rawName = headerName(context, route.handle)
@@ -255,7 +264,7 @@ function readRepostedBy(card: Element): Account | undefined {
   return fromHandle(route.handle, rawName || route.handle)
 }
 
-export function readPost(element: Element): ParsedPost | undefined {
+export function readPost(element: Element, ownerHandle?: string): ParsedPost | undefined {
   const authorContainer = element.querySelector('[data-testid="User-Name"]')
   // The timestamp permalink for this card is more specific than a link in quoted content.
   const candidates = [...(authorContainer?.querySelectorAll('a[href*="/status/"]') || []),
@@ -273,7 +282,7 @@ export function readPost(element: Element): ParsedPost | undefined {
       .find((node) => !inNestedQuote(node, element))
     const avatarUrl = extractAvatar(avatarScope || element, handle)
     const time = Date.parse(clock.getAttribute('datetime') || '')
-    const repostedBy = readRepostedBy(element)
+    const repostedBy = readRepostedBy(element, ownerHandle)
     return {
       postId: route.postId,
       author: fromHandle(handle, headerName(profileLink, handle), avatarUrl),
@@ -524,9 +533,11 @@ export function readProfileSharedFollowers(
   })
   if (!link) return { signals: [] }
   const text = link.textContent?.trim() || ''
-  const othersMatch = /(?:其他|and|ほか)\s*(\d[\d,]*)\s*(?:位|人|others)/i.exec(text)
+  const othersMatch = /(?:另外|其他|and|ほか)\s*(\d[\d,]*)\s*(?:位|人|others)/i.exec(text)
   const avatarHandles = [...link.querySelectorAll('[data-testid^="UserAvatar-Container-"]')]
-    .map((el) => normalizeHandle(el.getAttribute('data-testid')?.slice('UserAvatar-Container-'.length) || ''))
+    .map((el) => el.getAttribute('data-testid')?.slice('UserAvatar-Container-'.length).trim() || '')
+    .filter((raw) => raw.toLowerCase() !== 'unknown')
+    .map((raw) => normalizeHandle(raw))
     .filter((h): h is string => Boolean(h) && !sameHandle(h, ownerHandle) && !sameHandle(h, target.handle))
   const uniqueHandles = [...new Set(avatarHandles)]
   const others = othersMatch?.[1] ? Number(othersMatch[1].replace(/,/g, '')) : 0
@@ -541,8 +552,8 @@ export function readProfileSharedFollowers(
   return { signals, ...(sharedCount > 0 ? { sharedCount } : {}) }
 }
 
-const notifLikeText = /(?:liked your|赞了你的|喜歡你的|いいねしました)/i
-const notifRepostText = /(?:reposted your|retweeted your|转帖了你的|轉貼了你的|リポストしました)/i
+const notifLikeText = /(?:liked your|liked a|点赞了你的|喜欢了你的|赞了你的|喜歡你的|いいねしました)/i
+const notifRepostText = /(?:reposted your|retweeted your|reposted a|转发了你的|转帖了你的|轉發了你的|轉貼了你的|リポストしました)/i
 const notifFollowText = /(?:followed you|关注了你|跟隨了你|フォローされました)/i
 
 export function readNotificationItems(root: ParentNode, owner: string, atIso = new Date().toISOString()): CapturedSignal[] {
@@ -556,6 +567,10 @@ export function readNotificationItems(root: ParentNode, owner: string, atIso = n
           : notifFollowText.test(text) ? 'follow'
             : undefined
     if (!kind) continue
+    const rawTime = card.querySelector('time[datetime]')?.getAttribute('datetime')
+    const parsedTime = rawTime ? Date.parse(rawTime) : Number.NaN
+    const eventAt = Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : undefined
+    const stampIso = eventAt || atIso
     const statusLink = [...card.querySelectorAll('a[href*="/status/"]')]
       .map((a) => readRoute(readPath(a.getAttribute('href') || '')))
       .find((r): r is Extract<Route, { kind: 'post' }> => r.kind === 'post')
@@ -567,10 +582,16 @@ export function readNotificationItems(root: ParentNode, owner: string, atIso = n
     const uniquePeers = [...new Map(peerLinks.map((p) => [handleKey(p.handle)!, p])).values()]
     for (const peer of uniquePeers.slice(0, 5)) {
       if (kind === 'follow') {
-        out.push({ type: 'follow', peer, at: atIso, outgoing: 'unknown', incoming: 'yes' })
+        out.push({ type: 'follow', peer, at: stampIso, outgoing: 'unknown', incoming: 'yes' })
       } else {
-        const baseId = statusLink?.postId || `notif-${handleKey(peer.handle)}-${dayStamp(atIso)}`
-        out.push({ type: kind, direction: 'incoming', peer, postId: `${baseId}:${peer.id}`, observedAt: atIso })
+        const baseId = statusLink?.postId || `notif-${handleKey(peer.handle)}-${dayStamp(stampIso)}`
+        out.push({
+          type: kind,
+          direction: 'incoming',
+          peer,
+          postId: `${baseId}:${peer.id}`,
+          ...(eventAt ? { at: eventAt } : { observedAt: atIso }),
+        })
       }
     }
   }
@@ -597,7 +618,7 @@ export function scanTimelineCards(root: ParentNode, owner?: string, focalThreadI
 
   for (const element of root.querySelectorAll(postSelector)) {
     if (element.parentElement?.closest(postSelector)) continue
-    const post = readPost(element)
+    const post = readPost(element, owner)
     if (!post) {
       prevCell = null
       prevPost = undefined

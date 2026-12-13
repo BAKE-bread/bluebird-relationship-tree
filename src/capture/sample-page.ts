@@ -28,12 +28,15 @@ function signalKey(signal: CapturedSignal): string {
   return `${signal.type}:${signal.peer.id}`
 }
 
+export type SyncSubSection = 'originals' | 'reposts'
+
 export function samplePage(
   root: ParentNode,
   section: SyncSection,
   owner: Account,
   at = new Date().toISOString(),
   cap = defaultCap,
+  subSection?: SyncSubSection,
 ): PageSample {
   const column = root.querySelector('[data-testid="primaryColumn"]') || root
   const people = new Map<string, Account>()
@@ -55,7 +58,7 @@ export function samplePage(
     }
   } else if (section === 'replies' || section === 'mentions') {
     for (const { element, post, reply } of scanTimelineCards(column, owner.handle)) {
-      if (reply?.type === 'reply' && (section === 'replies' || reply.direction === 'incoming')) {
+      if (reply?.type === 'reply' && subSection !== 'reposts' && (section === 'replies' || reply.direction === 'incoming')) {
         signals.set(signalKey(reply), reply)
       }
       if (section === 'replies' && owner.handle) {
@@ -159,11 +162,15 @@ export async function readBoundedPage(
   stillEnabled: () => boolean,
   preset: ScanPreset = 'standard',
   tapFeed?: TapFeed,
+  subSection?: SyncSubSection,
 ): Promise<PageSample> {
   const window = document.defaultView!
   const cap = scanPresetLimits[preset][section]
   if (!owner.handle) return emptyPage(owner, section, cap)
-  const allowedPaths = acceptedSectionPaths(section, owner.handle)
+  const lowerHandle = owner.handle.toLowerCase()
+  const allowedPaths = subSection === 'originals' ? [`/${lowerHandle}`]
+    : subSection === 'reposts' ? [`/${lowerHandle}/reposts`]
+      : acceptedSectionPaths(section, owner.handle)
   const people = new Map<string, Account>()
   const reciprocalIds = new Set<string>()
   const signals = new Map<string, CapturedSignal>()
@@ -173,7 +180,10 @@ export async function readBoundedPage(
   let stale = 0
   let waitingHydration = 0
   const count = () => people.size + signals.size
-  const maxAttempts = preset === 'deep' ? 46 : preset === 'standard' ? 28 : 16
+  const maxAttempts = subSection
+    ? (preset === 'deep' ? 24 : 12)
+    : (preset === 'deep' ? 46 : preset === 'standard' ? 28 : 16)
+  const emptyHydrationLimit = subSection ? 4 : 8
 
   const absorbTap = () => {
     const batch = tapFeed?.drain()
@@ -207,7 +217,7 @@ export async function readBoundedPage(
     absorbTap()
 
     if (viewer) {
-      const sample = samplePage(document, section, latestOwner, new Date().toISOString(), cap)
+      const sample = samplePage(document, section, latestOwner, new Date().toISOString(), cap, subSection)
       if (sample.totalAvailable !== undefined) totalAvailable = sample.totalAvailable
       for (const person of sample.people) {
         const key = handleKey(person.handle) || person.id
@@ -221,7 +231,7 @@ export async function readBoundedPage(
 
       if (count() === 0) {
         waitingHydration++
-        if (!loading && waitingHydration >= 8) break
+        if (!loading && waitingHydration >= emptyHydrationLimit) break
       } else {
         const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24
         stale = previous === count() ? stale + 1 : 0

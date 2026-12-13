@@ -40,7 +40,7 @@ type PendingAction = (typeof actions)[keyof typeof actions] & {
 }
 
 const isFeed = (route: Route | undefined) => route?.kind === 'home' || route?.kind === 'list' || route?.kind === 'customTimeline'
-const deepSections = new Set(['media', 'highlights', 'articles'])
+const deepSections = new Set(['reposts', 'media', 'highlights', 'articles'])
 const profileVisit = (route: Route | undefined) => route?.kind === 'profile'
   && (!route.section || (!route.section.endsWith('followers') && route.section !== 'following' && route.section !== 'followers_you_follow'))
 const sameDestination = (a: Destination, b: Destination) => a.kind === b.kind && sameHandle(a.handle, b.handle)
@@ -351,7 +351,7 @@ export function startObserver(page: ObservablePage) {
     }
     const feed = isFeed(route)
     const replies = owner && (feed || route.kind === 'post' || route.kind === 'mentions' || route.kind === 'notifications'
-      || (route.kind === 'profile' && (!route.section || route.section === 'with_replies')))
+      || (route.kind === 'profile' && (!route.section || route.section === 'with_replies' || route.section === 'reposts')))
     if (!feed && !replies) return
 
     const focalThreadId = route.kind === 'post' ? route.postId : undefined

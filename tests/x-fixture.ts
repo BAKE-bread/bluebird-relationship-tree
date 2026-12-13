@@ -106,6 +106,14 @@ export function fakeRealX2026(path: string) {
     `<div><div><div></div></div><div><div>${userAvatar(viewer.handle)}${threadLine}</div><div>${header(viewer.name, viewer.handle, '899')}<div data-testid="tweetText">我的原帖，顺便提一下 <a href="/${mentionedFriend.handle}">@${mentionedFriend.handle}</a></div></div></div></div>`,
     '899',
   ))
+  const ownOriginalCell = cell(tweetCard(
+    `<div><div><div></div></div><div><div>${userAvatar(viewer.handle)}</div><div>${header(viewer.name, viewer.handle, '898')}<div data-testid="tweetText">原创推文 <a href="/${reposter.handle}">@${reposter.handle}</a></div></div></div></div>`,
+    '898',
+  ))
+  const ownLinklessRepostCell = cell(tweetCard(
+    `<div><div><div><span data-testid="socialContext">你已转帖</span></div></div><div><div>${userAvatar(fanSupporter.handle)}</div><div>${header(fanSupporter.name, fanSupporter.handle, '897')}<div data-testid="tweetText">本人转帖页的内容</div></div></div></div>`,
+    '897',
+  ))
   const parentThreadCell = cell(tweetCard(
     `<div><div><div class="top-connector"></div></div><div><div>${userAvatar(alice.handle)}${threadLine}</div><div>${header(alice.name, alice.handle, '900')}<div data-testid="tweetText">对方线程回复</div></div></div></div>`,
     '900',
@@ -148,11 +156,13 @@ export function fakeRealX2026(path: string) {
     ${userAvatar(person.handle)}
     <a href="/${person.handle}/following"><span>12</span> 正在关注</a>
     <a href="/${person.handle}/verified_followers"><span>34</span> 关注者</a>
-    ${withShared ? `<a href="/${person.handle}/followers_you_follow">${userCellAvatar(alice.handle)} <span>由爱丽丝和其他 3 位你关注的人关注</span></a>` : ''}
+    ${withShared ? `<a href="/${person.handle}/followers_you_follow">${userCellAvatar('unknown')} <span>Likid、Akari_Rinka 和你关注的另外 3 位关注者</span></a>` : ''}
   `
 
   const html: Record<string, string> = {
     '/home': `<button role="tab" aria-selected="true"><span>为你推荐</span></button><button role="tab" aria-selected="false"><span>正在关注</span></button>${adCard}${quotedCard}${repeatAliceCard}${repostedCard}`,
+    '/lichtsein_atr': `<a href="/${viewer.handle}/following"><span>120</span> 正在关注</a><a href="/${viewer.handle}/verified_followers"><span>45</span> 关注者</a>${ownOriginalCell}`,
+    '/lichtsein_atr/reposts': ownLinklessRepostCell,
     '/lichtsein_atr/following': `<a href="/${viewer.handle}/following"><span>120</span> 正在关注</a><a href="/${viewer.handle}/verified_followers"><span>45</span> 关注者</a>${followingCell(alice, true, `关注好友 <a href="/${distractor.handle}">@${distractor.handle}</a>`)}`,
     '/lichtsein_atr/followers': `<a href="/${viewer.handle}/following"><span>120</span> 正在关注</a><a href="/${viewer.handle}/verified_followers"><span>45</span> 关注者</a><div data-testid="emptyState">还没有关注者</div>`,
     '/lichtsein_atr/with_replies': rootThreadCell + parentThreadCell + childReplyCell,
@@ -163,13 +173,15 @@ export function fakeRealX2026(path: string) {
     '/new_mutual': profilePage(newMutual, true, true, true),
     '/new_unfollowed': profilePage(newUnfollowed, false, false, false),
   }
+  // Simulate X firing its own Following GraphQL request and peer FriendsFollowingList REST request
   const lower = path.toLowerCase()
   const redirectTo = lower === '/lichtsein_atr/likes' ? '/i/history/likes' : lower === '/i/bookmarks' ? '/i/history' : ''
   const content = html[redirectTo || lower] || ''
-  // Simulate X firing its own Following GraphQL request during background scan
   const bgGraphqlTrigger = lower === '/lichtsein_atr/following'
     ? `<script>window.addEventListener('load', () => { fetch('/i/api/graphql/q999/Following?variables=' + encodeURIComponent(JSON.stringify({ userId: '201' }))).catch(() => {}); });</script>`
-    : ''
+    : lower === '/new_mutual'
+      ? `<script>window.addEventListener('load', () => { fetch('/i/api/1.1/friends/following/list.json?user_id=209&count=3&with_total_count=true').catch(() => {}); });</script>`
+      : ''
 
   return `<!doctype html><meta charset="utf-8">
 <style>body{margin:24px;font:16px sans-serif}article{width:540px;height:195px;margin:16px 0;background:#edf2ff;padding:14px}</style>

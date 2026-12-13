@@ -240,6 +240,17 @@ test('captures background GraphQL avatars/follows, mentions, notifications, shar
           }),
         })
       }
+      if (pathname.startsWith('/i/api/1.1/friends/following/list.json')) {
+        return route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({
+            total_count: 8,
+            users: [
+              { id_str: '202', screen_name: 'Alice_Real', name: '爱丽丝', following: true, followed_by: true, profile_image_url_https: 'https://x.com/avatar/alice_real.png' },
+            ],
+          }),
+        })
+      }
       if (pathname.startsWith('/i/api/graphql/q123/userbyscreenname')) {
         return route.fulfill({
           contentType: 'application/json',
@@ -301,16 +312,17 @@ test('captures background GraphQL avatars/follows, mentions, notifications, shar
     await expect(connections.locator('img[src*="avatar/bg_graphql_peer_bigger.png"]')).toBeVisible()
     await expect(connections.getByRole('button', { name: /GQL Peer.*互相关注/ })).toBeVisible()
 
-    // Check Facepile shared followers recorded on New_Mutual
+    // Check Facepile shared followers recorded on New_Mutual via FriendsFollowingList without creating @unknown
     await connections.getByRole('button', { name: /新互关主页/ }).click()
-    await expect(page.getByRole('complementary', { name: '关系详情' })).toContainText('你关注的账号中有 4 人也关注了 TA')
+    await expect(page.getByRole('complementary', { name: '关系详情' })).toContainText('你关注的账号中有 8 人也关注了 TA')
+    await expect(connections.getByRole('button', { name: /@unknown/ })).toHaveCount(0)
 
     const visits = page.getByRole('region', { name: '主动回访' })
     await expect(visits.getByRole('button', { name: /新互关主页.*1 天主动回访/ })).toBeVisible()
     await visits.getByRole('button', { name: /未关注主页.*1 天主动回访/ }).click()
     await expect(page.getByRole('complementary', { name: '关系详情' })).toContainText('暂未互关')
 
-    // Connected thread replies on /with_replies + owner @mention + incoming notification like
+    // Connected thread replies on /with_replies + /reposts tab reposts + owner @mention + incoming notification like
     const replies = page.getByRole('region', { name: '最近回复' })
     await replies.getByRole('button', { name: /爱丽丝.*1 天有回复/ }).click()
     const details = page.getByRole('complementary', { name: '关系详情' })
@@ -322,6 +334,9 @@ test('captures background GraphQL avatars/follows, mentions, notifications, shar
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('button', { name: '@提及', exact: true }).click()
     await expect(dialog).toContainText('@Mention_Peer')
+    await expect(dialog).toContainText('@Reposter_Peer')
+    await dialog.getByRole('button', { name: '转帖', exact: true }).click()
+    await expect(dialog).toContainText('@Fan_Supporter')
     await dialog.getByRole('button', { name: '点赞', exact: true }).click()
     await expect(dialog).toContainText('@Liked_Author')
     await expect(dialog).toContainText('@Fan_Supporter')
@@ -359,7 +374,7 @@ test('hosted web app connects through install-once companion bridge on 127.0.0.1
     })
 
     await page.goto(webUrl)
-    await expect(page.locator('html')).toHaveAttribute('data-x-tree-bridge', '0.7.1', { timeout: 10_000 })
+    await expect(page.locator('html')).toHaveAttribute('data-x-tree-bridge', '0.7.2', { timeout: 10_000 })
     await expect(page.getByText('已连接本机 X 伴侣扩展')).toBeVisible()
     await page.getByRole('button', { name: '切到我的数据' }).click()
     await page.getByRole('button', { name: '连接 X', exact: true }).click()

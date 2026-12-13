@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser'
 import { defineContentScript } from 'wxt/utils/define-content-script'
 import { captureSettingsKey } from '../src/data/ports'
 
-const BRIDGE_VERSION = '0.7.1'
+const BRIDGE_VERSION = '0.7.2'
 const allowedHosts = ['http://localhost/*', 'http://127.0.0.1/*', 'https://*.pages.dev/*', 'https://*.github.io/*', 'https://*.vercel.app/*']
 
 export default defineContentScript({

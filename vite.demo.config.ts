@@ -23,7 +23,7 @@ function localDevSnapshotPlugin(): Plugin {
           res.setHeader('Content-Type', 'application/json; charset=utf-8')
           res.end(JSON.stringify({
             available: true,
-            path: 'work/x-relationship-tree/local-data/latest.json',
+            path: 'local-data/latest.json',
             exists,
             bytes: stats?.size || 0,
             updatedAt: stats?.mtime.toISOString(),
@@ -52,7 +52,7 @@ function localDevSnapshotPlugin(): Plugin {
               res.setHeader('Content-Type', 'application/json; charset=utf-8')
               res.end(JSON.stringify({
                 ok: true,
-                path: 'work/x-relationship-tree/local-data/latest.json',
+                path: 'local-data/latest.json',
                 bytes: Buffer.byteLength(raw, 'utf8'),
                 updatedAt: new Date().toISOString(),
               }))

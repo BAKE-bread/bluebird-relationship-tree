@@ -5,12 +5,12 @@ import { createDataStore } from '../src/data/store'
 import type { CaptureSettings } from '../src/data/store'
 import { captureSettingsKey, contentScriptId, X_MATCH } from '../src/data/ports'
 import { accountSchema, capturedSchema, handleSchema, listSchema, sameHandle, snapshotSchema } from '../src/model/types'
-import type { Account } from '../src/model/types'
+import type { Account, CapturedSignal } from '../src/model/types'
 import {
   acceptedSectionPaths, emptyPage, pageSampleSchema, scanPresetLimits, scanPresetSchema,
   sectionPath, sections, sectionSchema, syncTimeoutMs,
 } from '../src/model/sync'
-import type { ScanPreset, SyncSection, SyncState } from '../src/model/sync'
+import type { PageSample, ScanPreset, SyncSection, SyncState } from '../src/model/sync'
 import { practiceOwner } from '../src/model/examples'
 
 const tapScriptId = 'x-tree-graphql-tap'
@@ -221,18 +221,86 @@ export default defineBackground(() => {
     return fallback
   }
 
-  async function collect(tabId: number, section: SyncSection, viewer: Account, preset: ScanPreset) {
-    const path = sectionPath(section, viewer.handle!)
+  function signalDedupKey(signal: CapturedSignal): string {
+    if (signal.type === 'follow') return `follow:${signal.peer.id}`
+    if ('postId' in signal) return `${signal.type}:${'direction' in signal ? signal.direction + ':' : ''}${signal.postId}`
+    return `${signal.type}:${signal.peer.id}`
+  }
+
+  async function collectSingle(
+    tabId: number,
+    section: SyncSection,
+    viewer: Account,
+    preset: ScanPreset,
+    subSection?: 'originals' | 'reposts',
+  ) {
+    const lower = viewer.handle!.toLowerCase()
+    const path = subSection === 'originals' ? `/${viewer.handle!}`
+      : subSection === 'reposts' ? `/${viewer.handle!}/reposts`
+        : sectionPath(section, viewer.handle!)
+    const allowed = subSection === 'originals' ? [`/${lower}`]
+      : subSection === 'reposts' ? [`/${lower}/reposts`]
+        : acceptedSectionPaths(section, viewer.handle!)
     await browser.tabs.update(tabId, { url: site + path })
-    const sectionTimeout = preset === 'deep' ? 65_000 : preset === 'standard' ? 42_000 : 28_000
+    const sectionTimeout = subSection
+      ? (preset === 'deep' ? 28_000 : 16_000)
+      : (preset === 'deep' ? 65_000 : preset === 'standard' ? 42_000 : 28_000)
     const parsed = pageSampleSchema.safeParse(await ask(
       tabId,
-      { type: 'tree.readSection', section, viewer, preset },
-      acceptedSectionPaths(section, viewer.handle!),
+      { type: 'tree.readSection', section, ...(subSection ? { subSection } : {}), viewer, preset },
+      allowed,
       sectionTimeout,
     ))
     return parsed.success && sameHandle(parsed.data.owner.handle, viewer.handle) && parsed.data.section === section
       ? parsed.data : emptyPage(viewer, section, scanPresetLimits[preset][section])
+  }
+
+  async function collect(
+    tabId: number,
+    section: SyncSection,
+    viewer: Account,
+    preset: ScanPreset,
+    stillActive: () => Promise<boolean>,
+  ) {
+    const primary = await collectSingle(tabId, section, viewer, preset)
+    if (section !== 'replies') return primary
+
+    let latestOwner = primary.owner
+    const mergedSignals = new Map<string, CapturedSignal>()
+    for (const sig of primary.signals) mergedSignals.set(signalDedupKey(sig), sig)
+    let status: PageSample['status'] = primary.status
+    let truncated = Boolean(primary.truncated)
+    const cap = primary.cap || scanPresetLimits[preset][section]
+
+    for (const sub of ['originals', 'reposts'] as const) {
+      if (!await stillActive()) break
+      const extra = await collectSingle(tabId, section, latestOwner, preset, sub)
+      if (sameHandle(extra.owner.handle, latestOwner.handle)) {
+        latestOwner = {
+          ...latestOwner,
+          name: !sameHandle(extra.owner.name, extra.owner.handle) ? extra.owner.name : latestOwner.name,
+          avatarUrl: extra.owner.avatarUrl || latestOwner.avatarUrl,
+          platformId: extra.owner.platformId || latestOwner.platformId,
+        }
+      }
+      for (const sig of extra.signals) {
+        const k = signalDedupKey(sig)
+        if (!mergedSignals.has(k)) mergedSignals.set(k, sig)
+      }
+      if (extra.status === 'sampled') status = 'sampled'
+      else if (extra.status === 'empty' && status === 'unavailable') status = 'empty'
+      if (extra.truncated) truncated = true
+    }
+
+    const signals = [...mergedSignals.values()].slice(0, 500)
+    return {
+      ...primary,
+      owner: latestOwner,
+      signals,
+      status: signals.length ? 'sampled' as const : status,
+      ...(truncated || mergedSignals.size > 500 ? { truncated: true } : {}),
+      cap,
+    }
   }
 
   async function runSync(
@@ -312,7 +380,13 @@ export default defineBackground(() => {
       for (const section of targetSections) {
         if (ticket !== revision || !(await settings()).enabled) return
         if (!await progress('syncing', viewer, section)) return
-        const sample = await collect(syncTab, section, viewer, preset)
+        const sample = await collect(
+          syncTab,
+          section,
+          viewer,
+          preset,
+          async () => ticket === revision && Boolean((await settings()).enabled),
+        )
         if (ticket !== revision || !(await settings()).enabled) return
         if (sameHandle(sample.owner.handle, viewer.handle)) {
           viewer = {
@@ -363,7 +437,7 @@ export default defineBackground(() => {
 
     async function handleMessage() {
       switch (message.type) {
-        case 'tree.ping': return { ok: true, version: '0.7.1', hasPermission: await browser.permissions.contains({ origins: [X_MATCH] }) }
+        case 'tree.ping': return { ok: true, version: '0.7.2', hasPermission: await browser.permissions.contains({ origins: [X_MATCH] }) }
         case 'tree.settings': return await settings()
         case 'tree.loadSnapshot': return await store.load(message.scope, message.scope === 'local' ? await settings() : undefined)
         case 'tree.saveImport': await store.saveImport(message.snapshot); return { ok: true }
