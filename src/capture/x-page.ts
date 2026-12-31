@@ -574,9 +574,18 @@ export function readNotificationItems(root: ParentNode, owner: string, atIso = n
     const statusLink = [...card.querySelectorAll('a[href*="/status/"]')]
       .map((a) => readRoute(readPath(a.getAttribute('href') || '')))
       .find((r): r is Extract<Route, { kind: 'post' }> => r.kind === 'post')
+    const actorAvatarKeys = new Set(
+      [...card.querySelectorAll('[data-testid^="UserAvatar-Container-"]')]
+        .map((el) => el.getAttribute('data-testid')?.slice('UserAvatar-Container-'.length).trim() || '')
+        .filter((raw) => raw.toLowerCase() !== 'unknown')
+        .map((raw) => handleKey(raw))
+        .filter((key): key is string => Boolean(key)),
+    )
     const peerLinks = [...card.querySelectorAll('a[href]')].flatMap((a) => {
       const route = readRoute(readPath(a.getAttribute('href') || ''))
       if (route.kind !== 'profile' || route.section || sameHandle(route.handle, owner)) return []
+      const key = handleKey(route.handle)
+      if (actorAvatarKeys.size > 0 && (!key || !actorAvatarKeys.has(key))) return []
       return [fromHandle(route.handle, headerName(a, route.handle), extractAvatar(card, route.handle))]
     })
     const uniquePeers = [...new Map(peerLinks.map((p) => [handleKey(p.handle)!, p])).values()]

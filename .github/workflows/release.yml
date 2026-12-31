@@ -1,0 +1,66 @@
+name: Build and publish Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - '[0-9]*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (for example v0.7.3)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check and unit tests
+        run: |
+          npm run check
+          npm test
+
+      - name: Build demo and MV3 extension
+        run: npm run build
+
+      - name: Package release assets
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          mkdir -p release-assets
+          cp dist/index.html "release-assets/x-relationship-tree-v${VER}-demo.html"
+          (cd .output/chrome-mv3 && zip -qr "../../release-assets/x-relationship-tree-v${VER}-extension.zip" .)
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "RELEASE_VER=${VER}" >> "$GITHUB_ENV"
+          ls -lh release-assets
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+          else
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --title "v${RELEASE_VER}" \
+              --generate-notes
+          fi

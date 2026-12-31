@@ -108,5 +108,31 @@ describe('X navigation classification', () => {
         postId: 'notif-bluestars114514-2026-12-08:handle:bluestars114514',
       }),
     ])
+
+    const notifWithMentionedBody = {
+      textContent: 'chinyu_ouo 点赞了你的 2 个帖子·12月28日抱抱模式与战斗模式 ：@Nya_Moooon',
+      querySelector: (sel: string) => sel === 'time[datetime]'
+        ? { getAttribute: () => '2026-12-28T14:04:35.416Z' }
+        : null,
+      querySelectorAll: (sel: string) => {
+        if (sel === '[data-testid^="UserAvatar-Container-"]') {
+          return [{ getAttribute: () => 'UserAvatar-Container-chinyu_ouo', querySelectorAll: () => [] }]
+        }
+        if (sel === 'a[href]') {
+          return [
+            { getAttribute: () => '/chinyu_ouo', querySelectorAll: () => [] },
+            { getAttribute: () => '/Nya_Moooon', querySelectorAll: () => [] },
+          ]
+        }
+        return []
+      },
+    }
+    const mentionNotifRoot = {
+      querySelector: () => null,
+      querySelectorAll: (sel: string) => sel === 'article[data-testid="notification"]' ? [notifWithMentionedBody] : [],
+    } as unknown as ParentNode
+    const parsedMentionNotif = readNotificationItems(mentionNotifRoot, 'LichtSein_ATR', '2026-12-31T00:00:00.000Z')
+    expect(parsedMentionNotif).toHaveLength(1)
+    expect(parsedMentionNotif[0]?.peer.handle).toBe('chinyu_ouo')
   })
 })

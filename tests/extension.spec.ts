@@ -374,7 +374,7 @@ test('hosted web app connects through install-once companion bridge on 127.0.0.1
     })
 
     await page.goto(webUrl)
-    await expect(page.locator('html')).toHaveAttribute('data-x-tree-bridge', '0.7.2', { timeout: 10_000 })
+    await expect(page.locator('html')).toHaveAttribute('data-x-tree-bridge', '0.7.3', { timeout: 10_000 })
     await expect(page.getByText('已连接本机 X 伴侣扩展')).toBeVisible()
     await page.getByRole('button', { name: '切到我的数据' }).click()
     await page.getByRole('button', { name: '连接 X', exact: true }).click()

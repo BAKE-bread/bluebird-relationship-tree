@@ -437,7 +437,7 @@ export default defineBackground(() => {
 
     async function handleMessage() {
       switch (message.type) {
-        case 'tree.ping': return { ok: true, version: '0.7.2', hasPermission: await browser.permissions.contains({ origins: [X_MATCH] }) }
+        case 'tree.ping': return { ok: true, version: '0.7.3', hasPermission: await browser.permissions.contains({ origins: [X_MATCH] }) }
         case 'tree.settings': return await settings()
         case 'tree.loadSnapshot': return await store.load(message.scope, message.scope === 'local' ? await settings() : undefined)
         case 'tree.saveImport': await store.saveImport(message.snapshot); return { ok: true }

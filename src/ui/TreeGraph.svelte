@@ -162,7 +162,7 @@
     </div>
   </div>
 
-  <footer class="graph-footer"><GitBranch size={14} aria-hidden="true" />{t('graphFoot')}</footer>
+  <div class="graph-footer"><GitBranch size={14} aria-hidden="true" />{t('graphFoot')}</div>
 </section>
 
 <style>

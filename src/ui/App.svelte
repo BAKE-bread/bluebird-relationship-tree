@@ -91,6 +91,9 @@
   let grantMode = $state<boolean>(typeof location !== 'undefined' && new URLSearchParams(location.search).get('grant') === '1')
   let showAuditDetails = $state(false)
   let menuOpen = $state(false)
+  let moreBtn = $state<HTMLButtonElement | undefined>()
+  let moreMenuEl = $state<HTMLDivElement | undefined>()
+  let renamingList = $state(false)
   let confirmClear = $state(false)
   let devStorage = $state<{ available: boolean; path?: string; updatedAt?: string }>({ available: false })
   let estimatedKb = $state<number | undefined>()
@@ -399,6 +402,7 @@
   function chooseList(id: string) {
     listId = id
     listMode = id ? 'append' : 'create'
+    renamingList = false
     formError = ''
     memberInput = ''
     const current = snapshot.lists.find((list) => list.id === id)
@@ -634,9 +638,37 @@
     } catch { formError = t('storageError') }
     finally { pending = false }
   }
+  function onWindowKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && menuOpen) {
+      event.preventDefault()
+      menuOpen = false
+      moreBtn?.focus()
+    }
+  }
+
+  function onMenuKeydown(event: KeyboardEvent) {
+    if (!moreMenuEl) return
+    const items = [...moreMenuEl.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')]
+    if (!items.length) return
+    const current = items.indexOf(document.activeElement as HTMLButtonElement)
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      items[(current + 1 + items.length) % items.length]?.focus()
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      items[(current - 1 + items.length) % items.length]?.focus()
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      items[0]?.focus()
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      items[items.length - 1]?.focus()
+    }
+  }
 </script>
 
 <svelte:head><title>{t('brand')}</title></svelte:head>
+<svelte:window onkeydown={onWindowKeydown} />
 
 <header class="topbar">
   <div class="top-inner">
@@ -684,15 +716,17 @@
 
       <div class="more-wrap">
         <button
+          bind:this={moreBtn}
           class="button compact icon"
           aria-label={t('moreMenu')}
+          aria-haspopup="menu"
           aria-expanded={menuOpen}
           onclick={(e) => { e.stopPropagation(); menuOpen = !menuOpen }}
         >
           <MoreHorizontal size={16} aria-hidden="true" />
         </button>
         {#if menuOpen}
-          <div class="more-menu panel" role="menu">
+          <div bind:this={moreMenuEl} class="more-menu panel" role="menu" tabindex="-1" onkeydown={onMenuKeydown}>
             <div class="menu-section">
               <span class="menu-label"><Palette size={13} aria-hidden="true" />{t('themeLabel')}</span>
               <div class="theme-pills" role="group" aria-label={t('themeLabel')}>
@@ -966,6 +1000,9 @@
             <div class="list-mode-banner append">
               <Check size={14} aria-hidden="true" />
               <span>{t('listAppendTarget', { name: listName || '未命名列表' })}</span>
+              <button type="button" class="rename-toggle" onclick={() => renamingList = !renamingList}>
+                {renamingList ? t('done') : t('listRenameBtn')}
+              </button>
             </div>
           {:else}
             <div class="list-mode-banner create">
@@ -974,10 +1011,12 @@
             </div>
           {/if}
 
-          <label class="field-label">
-            {t('listName')}
-            <input class="field" bind:value={listName} maxlength="60" placeholder={listMode === 'create' ? '例如：常用资料源 / 互关朋友' : ''} required />
-          </label>
+          {#if listMode === 'create' || renamingList}
+            <label class="field-label">
+              {t('listName')}
+              <input class="field" bind:value={listName} maxlength="60" placeholder={listMode === 'create' ? '例如：常用资料源 / 互关朋友' : ''} required />
+            </label>
+          {/if}
           <div class="member-add">
             <label class="field-label">
               {t('username')}
@@ -1406,18 +1445,28 @@
   .directory-name small { color: var(--muted); font-size: 11.5px; }
   .directory-state { color: var(--muted); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 
+  .rename-toggle {
+    margin-left: auto; border: 1px solid var(--border); border-radius: var(--radius-btn);
+    background: var(--paper); color: var(--accent-strong); font-size: 11.5px; font-weight: 650;
+    padding: 3px 9px; white-space: nowrap;
+  }
+  .rename-toggle:hover { background: var(--accent-soft); }
+
   @media (max-width: 1120px) { .workspace { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 820px) {
     .top-inner { padding: 8px 12px; flex-wrap: wrap; gap: 8px; }
     .main-nav { order: 3; width: 100%; margin-left: 0; border-top: 1px solid var(--border); padding-top: 4px; gap: 18px; }
-    .main-nav button { min-height: 34px; }
+    .main-nav button { min-height: 40px; }
+    .periods button { min-height: 36px; padding-inline: 10px; }
+    .link-inline { display: inline-flex; align-items: center; min-height: 36px; padding-block: 4px; }
     .container { padding: 14px 12px 24px; }
   }
   @media (max-width: 560px) {
     .brand strong { font-size: 15px; }
     .brand-cluster { gap: 6px; }
     .top-actions { gap: 5px; }
-    .top-actions .button.compact { padding-inline: 8px; min-height: 32px; }
-    .list-mode-switch button { font-size: 12px; padding: 7px 6px; white-space: nowrap; }
+    .top-actions .button.compact { padding-inline: 10px; min-height: 38px; }
+    .top-actions .button.compact.icon { min-width: 38px; }
+    .list-mode-switch button { font-size: 12px; padding: 8px 6px; white-space: nowrap; }
   }
 </style>

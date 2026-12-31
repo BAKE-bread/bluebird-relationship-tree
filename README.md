@@ -1,42 +1,79 @@
-# Bluebird Relationship Tree (`v0.7.2`)
+# Bluebird Relationship Tree（X 关系树）
 
-面向 X（Twitter）网页版的本地只读关系树工具（仓库：[`BAKE-bread/bluebird-relationship-tree`](https://github.com/BAKE-bread/bluebird-relationship-tree)）。采用 **网页优先 + 一次安装伴侣扩展** 架构：可以直接打开网页体验示例、交互演练或拖入 X 归档 ZIP；装好轻量伴侣扩展后，在本地或 `github.io` 静态网页中就能一键同步近期 X 数据，并在平时刷 X 时自动记录互动与关注状态。
+在本机看清你在 X（Twitter）上最常互动、最常刷到、最常回访的人。**零服务器上传、不索取密码、不改动你的账号状态**；直接打开网页就能体验示例、模拟演练或导入 X 官方存档，装上轻量 Chrome / Edge 伴侣扩展后即可一键同步近期 X 记录并边刷边记。
 
-详细网址映射、术语口径与 GitHub Pages / Releases 说明请见：[docs/使用说明与术语对照.md](./docs/使用说明与术语对照.md)。
+👉 **[立即在线体验](https://bake-bread.github.io/bluebird-relationship-tree/)** · **[下载伴侣扩展 / 离线单文件版](https://github.com/BAKE-bread/bluebird-relationship-tree/releases)** · **[术语与网址说明](./docs/使用说明与术语对照.md)**
 
-## 核心特性
+![关系树主视图（晴樱雾蓝主题）](./docs/images/preview-family-tree.png)
 
-- **主次分明的双视图**：
-  - **关系树（主视图）**：首屏默认展示 **家族树**（头号搭档、内容常看、同频挚友、常看与近期关注），并可一键切换 **分类树**（核心双向圈、主动偏爱、时间线常客、近期联系人）与共同关注圈子。
-  - **全部分支（次视图）**：采用 `14px` 卡片字号展示完整 5 分支（我的列表、最近回复、主动回访、时间线常刷、关注关系）与 **三列独立纵向排布（左四短分支 + 右侧最长通高列）**，展开任意分支不会撑空相邻列；配套 NFKC/假名归一化账号搜索、互动明细、以及支持追加/新建/删除的本地列表管理。
-- **双主题配色（零蓝紫按钮与图标）与脱敏存图**：内置 **晴樱雾蓝** 与 **墨白拾光** 两套主题，在顶栏 `··· 更多` 菜单中一键切换；「存图 / 导出」默认导出仅含公开互动的家族树/分类树高清连接图，勾选后可按需纳入主页回访与本地列表。
-- **适配近期 X 改版的只读信号覆盖**：
-  - **后台同步 + 日常浏览双路采集**：覆盖 `/home` 推荐/关注/固定列表、`/notifications` 实时通知、`/i/timeline` 聚合流、`/i/history`（书签）与 `/i/history/likes`（喜欢），以及 X 拆分后的个人主页三标签页（`/{me}` `UserOriginalsTimeline`、`/{me}/with_replies` `UserRepliesTimeline`、`/{me}/reposts` `UserRepostsTimeline`）。
-  - **GraphQL + REST 只读镜像（`x-tap`）**：适配新版 GraphQL `relationship_counts` 关注/粉丝总数、`NotificationsTimeline` ISO 时间戳，并通过他人主页的 `1.1/friends/following/list.json` 解析共同关注（即使 DOM 头像已改为 `UserAvatar-Container-unknown`），避免产生无效账号记录；快速拖动时间线后自动进行 `220ms` 稳定重检。
-  - 右侧「关系详情」将互动事实拆分为不跨词折行的原子标签，优先置顶有记录的互动维度。
-- **透明本地存储与开发目录落盘**：
-  - 页脚「查看位置与备份」弹窗首屏突出已存量、保存到硬盘（JSON）与导入恢复，并将 IndexedDB 路径（`x-relationship-tree-v1`）与 F12 查验说明收纳至可展开项。
-  - 在 `npm run dev` 本地回环开发模式下，弹窗额外提供「写入开发目录（`local-data/latest.json`）」按钮（`local-data/` 已被 `.gitignore` 排除）。
+![全部分支三列联动视图（晴樱雾蓝主题）](./docs/images/preview-branches.png)
 
-## 本地回环（localhost）快速运行
+---
 
-需要 Node.js 22.12 或更新版本：
+## 快速上手
+
+按你的需求任选一种方式，最快 30 秒就能看到效果：
+
+### 1. 先看看效果（无需安装、无需登录）
+- 直接打开 **[在线演示页](https://bake-bread.github.io/bluebird-relationship-tree/)**，或从 [Releases](https://github.com/BAKE-bread/bluebird-relationship-tree/releases) 下载单文件 `*-demo.html` 用浏览器双击打开；
+- 点任意人物卡片即可查看互动明细，也可以点右上角 `···` → **交互演练**，在虚构时间线里体验刷到、停留与回访的记录方式。
+
+### 2. 导入 X 官方存档（无需安装扩展）
+- 点顶栏 **导入数据**，直接拖入从 X 下载的数据归档 `.zip`（或本工具之前导出的 `.json` 备份），全部解析在当前浏览器本地完成。
+
+### 3. 连接实时 X 账号（安装一次伴侣扩展）
+1. 前往 **[Releases](https://github.com/BAKE-bread/bluebird-relationship-tree/releases)** 下载最新版的 `x-relationship-tree-*-extension.zip` 并解压到本地文件夹；
+2. 在 Chrome 地址栏打开 `chrome://extensions`（Edge 打开 `edge://extensions`），开启右上角 **开发者模式**，点击 **加载已解压的扩展程序**，选中包含 `manifest.json` 的文件夹（扩展在浏览器里显示名称为 **X 关系树**）；
+3. 保持浏览器里有一个已登录 `https://x.com` 的标签页，回到本工具网页刷新，顶栏会出现 **切到我的数据**——授权一次只读 `x.com` 权限后，点击 **同步 X** 即可。
+
+> **小提示**：已有历史 `.json` 备份时，先导入还是先同步都可以，工具会自动去重合并；更换浏览器前在页脚「查看位置与备份」导出一份 JSON 即可带走。
+
+---
+
+## 隐私与安全
+
+- **最小只读权限**：伴侣扩展仅申请 `storage`、`scripting` 与可选的 `https://x.com/*` 只读权限，不会发帖、点赞、转帖或改动关注状态，也不会索取账号密码。
+- **纯本地存储**：全部记录只保存在当前浏览器的 `IndexedDB（x-relationship-tree-v1）`，不经过任何第三方服务器，随时可一键导出 JSON 或彻底清空。
+- **默认脱敏分享**：点击 **存图 / 导出** 生成 PNG 时，默认只包含公开互动；「主动回访」「时间线常刷」「本地列表」等私密记录需手动勾选后才会入图。
+
+---
+
+## 主要功能
+
+- **主次分明双视图**：首屏默认展示 **关系树**（支持 **家族树** / **分类树** 切换），一眼看清核心联系人；切到 **全部分支** 可按「我的列表、最近回复、主动回访、时间线常刷、关注关系」五类完整细查，点选任意账号多列同步高亮。
+- **两套温和配色**：顶栏 `···` 菜单可在 **晴樱雾蓝**（默认）与 **墨白拾光** 之间切换，适合长时浏览与截图分享。
+- **本地列表分组**：可以把未关注但常看的账号加入自建本地列表，追加成员与新建列表清晰分区，避免误改原列表名。
+- **按时间与来源筛选**：支持 `7 天 / 30 天 / 90 天` 窗口切换，以及按 `全部时间线 / 为你推荐 / 正在关注 / 列表时间线` 过滤互动明细。
+
+更详细的 X 网址映射、信号口径与术语解释见 [docs/使用说明与术语对照.md](./docs/使用说明与术语对照.md)。
+
+---
+
+## Accessibility（无障碍支持）
+
+- **键盘可完整操作**：弹窗均基于原生 `<dialog>` 实现焦点捕获与 `Escape` 关闭；顶栏 `···` 菜单支持 `Escape` 关闭并自动还原焦点，支持 `↑ / ↓ / Home / End` 键导航。
+- **高对比度与清晰焦点**：两套主题文本对比度均按 WCAG 常规标准校核，所有交互按钮具备清晰的键盘焦点轮廓。
+- **移动端适配**：手机端点击树图人物卡片后自动滚动至「关系详情」并提供「↑ 返回树图」快捷按钮，主要筛选项与顶栏按钮在窄屏下加大触控热区。
+
+---
+
+## Contributing（参与贡献）
+
+欢迎提 Issue 和 Pull Request！由于 X 网页端 DOM 与接口经常调整，如果你遇到某项记录读不到或分类异常：
+- 提交 Issue 时附上 **X 当前页面路径**（例如 `/notifications`、`/i/history`）和简短现象描述，就能大幅加快定位；
+- 提交代码前请确保本地通过 `npm run check`、`npm test` 与 `npm run test:e2e`。
+
+<details>
+<summary>开发者命令与自动化发布说明（点击展开）</summary>
+
+需要 **Node.js 22.12+**。
 
 ```powershell
+# 安装依赖并启动本地网页端（默认 http://localhost:5173/）
 npm ci
 npm run dev
-```
 
-启动后在 Chrome / Edge 访问 `http://localhost:5173/`。
-
-### 伴侣扩展一次加载（与网页自动桥接）
-1. 前往仓库 [Releases](https://github.com/BAKE-bread/bluebird-relationship-tree/releases) 下载并解压 `*extension.zip`（或本地运行 `npm run build` 生成 `.output/chrome-mv3/`）。
-2. 在 Chrome 打开 `chrome://extensions`（Edge 打开 `edge://extensions`），开启开发者模式，点「加载已解压的扩展程序」选中包含 `manifest.json` 的目录。
-3. 回到 `http://localhost:5173/` 或已部署的 `github.io` 页面刷新，顶栏会自动显示「切到我的数据」，点击后即可授权一次 `x.com` 只读权限并同步。如存有历史 JSON 备份，任意顺序导入或同步均可自动合并。
-
-## 测试与构建
-
-```sh
+# 类型检查、单元测试、端到端测试与全量构建
 npm run check
 npm test
 npx playwright install chromium
@@ -44,9 +81,26 @@ npm run test:e2e
 npm run build
 ```
 
-可选的 Python + Polars 评测脚本用于校验分支前 3 召回率：
+- **GitHub Pages 自动部署**：推送到 `main` 分支会触发 [`.github/workflows/pages.yml`](./.github/workflows/pages.yml)，自动构建并发布单文件网页版。
+- **GitHub Release 自动打包发布**：手动推送版本标签（支持 `v0.7.3` 或 `0.7.3` 格式）会触发 [`.github/workflows/release.yml`](./.github/workflows/release.yml)，自动运行检查、单元测试、构建并上传 `*-demo.html`、`*-extension.zip` 与 `SHA256SUMS.txt` 到对应 Release：
 
-```sh
+```powershell
+git tag v0.7.3
+git push origin main
+git push origin v0.7.3
+```
+
+可选的 Python + Polars 分支排序评测脚本：
+
+```powershell
 npm run eval:fixture
 uv run --project evaluation python evaluation/compare.py .eval/evaluation-input.json
 ```
+
+</details>
+
+---
+
+## License
+
+本项目采用 [GNU General Public License v3.0 (GPLv3)](./LICENSE) 开源协议；打包字体与第三方依赖声明见 [public/THIRD_PARTY_NOTICES.txt](./public/THIRD_PARTY_NOTICES.txt)。

@@ -238,9 +238,9 @@
     {/if}
   </div>
 
-  <footer class="graph-footer">
+  <div class="graph-footer">
     <span class="footer-note">
-      {#if mode === 'family'}{t('familyFootnote')}{/if}
+      {#if mode === 'family'}{t('familyFootnote')}{:else}{t('semanticFootnote')}{/if}
       {#if snapshotModel.excludedCount > 0}
         <span>{t('excludedNotice', { count: snapshotModel.excludedCount })}</span>
       {/if}
@@ -250,7 +250,7 @@
         {t('navLogs')} ({model.people.length}) <ArrowRight size={13} aria-hidden="true" />
       </button>
     {/if}
-  </footer>
+  </div>
 </section>
 
 <style>

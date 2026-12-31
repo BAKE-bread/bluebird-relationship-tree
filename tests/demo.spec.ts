@@ -34,12 +34,15 @@ test('standalone snapshot modes, dual themes, storage panel, and deep logs work 
   await expect(core.getByRole('button', { name: /Haru/ })).toBeVisible()
   await expect(page.getByRole('region', { name: '主动偏爱' }).getByRole('button', { name: /柚子 Yuzu/ })).toBeVisible()
 
-  // Theme switch inside More menu (Blush <-> Swiss)
+  // Theme switch inside More menu (Blush <-> Swiss) & Escape keyboard dismissal
   await page.getByRole('button', { name: '更多', exact: true }).click()
+  await expect(page.getByRole('menu')).toBeVisible()
   await page.getByRole('button', { name: '墨白拾光', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'swiss')
   await page.getByRole('button', { name: '晴樱雾蓝', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'blush')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
 
   // Transparent storage modal from footer
   await page.getByRole('button', { name: '查看位置与备份' }).click()

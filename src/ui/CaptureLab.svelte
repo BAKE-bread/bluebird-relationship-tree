@@ -130,7 +130,7 @@
           <button class:active={page === 'feed'} onclick={() => navigate('feed', '/home')}>{t('labTimeline')}</button>
           <button class:active={page === 'search'} onclick={() => navigate('search', '/search')}><Search size={16} aria-hidden="true" />{t('labSearch')}</button>
         </div>
-        <FlaskConical size={19} aria-hidden="true" />
+        <span class="lab-badge" title={t('labTitle')} aria-label={t('labTitle')}><FlaskConical size={19} aria-hidden="true" /></span>
       </div>
 
       {#if page === 'feed'}
